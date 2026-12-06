@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the board's extra tiles and saves them to Firebase under /boards/<key>/feed.
 
-Tiles: your teams (next game, live score, last result, soccer scorers), Australian cricket
+Tiles: your teams (next game and live score with soccer scorers), Australian cricket
 on match days, tomorrow's sunrise and rain, countdowns, your streak and a blunt weekly verdict.
 
 Runs every few minutes on GitHub Actions. Needs two secrets: DB_URL and BOARD_KEY.
@@ -152,7 +152,7 @@ def team_tile(t):
                     sub = ascii_(sub + ". " + ", ".join(mine))
             return {"title": title, "text": ascii_(text), "sub": sub, "live": True, "icon": t.get("icon", "")}, ascii_(f"{t['label']}: {text}")
 
-    # 2. Otherwise next game and last result from the team's schedule.
+    # 2. Otherwise the next game from the team's schedule.
     base = f"{ESPN}/{t['sport']}/{t['league']}/teams/{team_id}/schedule"
     events = {e["id"]: e for e in get(base).get("events", [])}
     if t["sport"] == "soccer":   # soccer schedules list results only; fixtures come separately
@@ -166,31 +166,17 @@ def team_tile(t):
         elif nxt is None and parse_dt(ev["date"]) > NOW - timedelta(hours=4):
             nxt = ev
 
+    # Upcoming games only (Andrew doesn't want past results).
     text = sub = ""
     show = False
     if nxt:
         r = line_for(nxt, team_id)
         if r:
-            text = f"Next: {r[2]}, {when(parse_dt(nxt['date']))}"
-            show |= (local(parse_dt(nxt["date"])).date() - TODAY).days <= CFG["show_next_within_days"]
-    if last:
-        r = line_for(last, team_id)
-        if r:
-            us, them, vs = r
-            a, b = score_of(us), score_of(them)
-            wl = "W" if us.get("winner") else ("L" if them.get("winner") else "D")
-            sub = f"Last: {wl} {a}-{b} {vs}"
-            if t.get("scorers"):
-                goals, _ = scorers(t, last, team_id)
-                mine = [g for m, g in goals if m]
-                if mine:
-                    sub += ". " + ", ".join(mine)
-            show |= (TODAY - local(parse_dt(last["date"])).date()).days <= CFG["show_last_within_days"]
-    if not text and not sub:
-        return None, f"{t['label']}: no games listed (off season?)"
+            text = f"{r[2]}, {when(parse_dt(nxt['date']))}"
+            show = (local(parse_dt(nxt["date"])).date() - TODAY).days <= CFG["show_next_within_days"]
     if not text:
-        text, sub = sub, ""
-    status = ascii_(f"{t['label']}: {text}" + (f" | {sub}" if sub else ""), 200)
+        return None, f"{t['label']}: no upcoming games listed (off season?)"
+    status = ascii_(f"{t['label']}: {text}", 200)
     if not show:
         return None, status + " (not on the board: nothing this week)"
     return {"title": title, "text": ascii_(text), "sub": ascii_(sub), "icon": t.get("icon", "")}, status
@@ -207,6 +193,8 @@ def cricket_tiles():
                     continue
                 state = ev.get("status", "")
                 start = parse_dt(ev["date"])
+                if state == "post":
+                    continue   # upcoming and live only
                 if state == "pre" and (local(start).date() - TODAY).days > CFG["show_next_within_days"]:
                     continue
                 parts = [f"{c.get('abbreviation') or c.get('displayName', '')} {c.get('score', '')}".strip() for c in ev["competitors"]]
