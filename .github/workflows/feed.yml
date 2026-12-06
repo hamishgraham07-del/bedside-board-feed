@@ -1,0 +1,30 @@
+name: Board feed
+on:
+  schedule:
+    - cron: "*/10 * * * *"     # every 10 minutes (GitHub often runs it a few minutes late)
+  workflow_dispatch: {}         # lets you run it by hand from the Actions tab
+permissions:
+  contents: read
+  actions: write                # keepalive: stops GitHub pausing the schedule after 60 quiet days
+concurrency:
+  group: feed
+  cancel-in-progress: false
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build tiles
+        env:
+          DB_URL: ${{ secrets.DB_URL }}
+          BOARD_KEY: ${{ secrets.BOARD_KEY }}
+        run: python3 feed.py
+      - name: Keep the schedule switched on
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/feed.yml/enable" || true
