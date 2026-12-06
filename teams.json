@@ -42,5 +42,6 @@
     "Australia"
   ],
   "show_next_within_days": 7,
-  "show_last_within_days": 2
+  "show_last_within_days": 2,
+  "max_other_live": 6
 }

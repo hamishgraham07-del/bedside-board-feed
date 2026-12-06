@@ -8,7 +8,7 @@ Runs every few minutes on GitHub Actions. Needs two secrets: DB_URL and BOARD_KE
 Run locally with:  DB_URL=... BOARD_KEY=... python3 feed.py --dry-run
 Only uses Python's standard library.
 """
-import json, os, sys, unicodedata, urllib.request, urllib.error
+import json, os, sys, time, unicodedata, urllib.request, urllib.error
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -22,7 +22,17 @@ TODAY = NOW.astimezone(TZ).date()
 problems = []                      # shown on the phone page so failures are not silent
 
 
+_cache = {}
+
+
 def get(url, timeout=20):
+    if url in _cache:
+        return _cache[url]
+    _cache[url] = _get(url, timeout)
+    return _cache[url]
+
+
+def _get(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": "bedside-board/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r)
@@ -182,6 +192,33 @@ def team_tile(t):
     return {"title": title, "text": ascii_(text), "sub": ascii_(sub), "icon": t.get("icon", "")}, status
 
 
+LEAGUE_SHORT = {"afl": "AFL", "eng.1": "EPL", "3": "NRL", "nba": "NBA", "nfl": "NFL"}
+
+
+def league_live():
+    """Other live games in your teams' leagues: just the scores, e.g. "NBA  LAL 54-50 GSW  Q3"."""
+    out, seen = [], set()
+    mine = {str(t.get("id")) for t in CFG["teams"]}
+    for t in CFG["teams"]:
+        key = (t["sport"], t["league"])
+        if key in seen:
+            continue
+        seen.add(key)
+        sb = get(f"{ESPN}/{t['sport']}/{t['league']}/scoreboard")
+        for ev in sb.get("events", []):
+            comp = ev["competitions"][0]
+            if comp["status"]["type"].get("state") != "in":
+                continue
+            cs = comp["competitors"]
+            if any(str(c.get("id") or c["team"]["id"]) in mine for c in cs):
+                continue   # your own team's game already has the big live band
+            home = next((c for c in cs if c.get("homeAway") == "home"), cs[0])
+            away = next((c for c in cs if c is not home), cs[-1])
+            clock = comp["status"]["type"].get("shortDetail", "")
+            out.append(ascii_(f"{LEAGUE_SHORT.get(t['league'], '')}  {short(away['team'])} {score_of(away)}-{score_of(home)} {short(home['team'])}  {clock}", 60))
+    return out[: CFG.get("max_other_live", 6)]
+
+
 def cricket_tiles():
     tiles, status = [], []
     data = get(CRICKET)
@@ -309,22 +346,20 @@ def safe(name, fn, *a):
         return None
 
 
-def main():
-    global DB, KEY, CFG
-    dry = "--dry-run" in sys.argv
-    DB = os.environ["DB_URL"].rstrip("/")
-    KEY = os.environ["BOARD_KEY"]
-    CFG = json.load(open(os.path.join(HERE, "teams.json")))
+def week_data(board, log):
+    """The 6 days before today as "1011" strings (oldest first) plus 7 day letters, for the grid."""
+    days = [(TODAY - timedelta(days=k)) for k in range(6, 0, -1)]
+    month = [log.get((TODAY - timedelta(days=k)).isoformat(), "") for k in range(1, 31)]
+    counts = [sum(1 for b in month if len(b) == 4 and b[i] == "1") for i in range(4)]
+    return {"bits": [log.get(d.isoformat(), "") for d in days],
+            "letters": "".join(d.strftime("%a")[0] for d in days + [TODAY]),
+            "counts": counts}   # times each one was done in the 30 days before today
 
-    board = fb("GET", "board") or {}
-    log = fb("GET", "log") or {}
 
-    # Record today's ticks too, in case the board or phone missed it.
-    bits, _ = today_bits(board)
-    old = log.get(TODAY.isoformat(), "0000")
-    merged = "".join("1" if a == "1" or b == "1" else "0" for a, b in zip(bits, old))
-    log[TODAY.isoformat()] = merged
-
+def build(board, log):
+    global problems
+    problems = []
+    _cache.clear()   # fresh scores every time round
     live, tiles, status = [], [], []
     for t in CFG["teams"]:
         r = safe(t["label"], team_tile, t)
@@ -342,9 +377,43 @@ def main():
     sun = safe("Weather", sun_tile)
     counts = safe("Countdowns", countdown_tiles, board) or []
 
-    ordered = live + ([habit] if habit else []) + tiles + counts[:2] + ([sun] if sun else [])
-    feed = {"updated": int(NOW.timestamp() * 1000), "tiles": ordered[:9],
-            "status": [ascii_(s, 200) for s in status][:20], "problems": problems[:10]}
+    # Bottom line of the board: your teams' next games, then countdowns. It scrolls.
+    others = safe("Other live games", league_live) or []
+    strip = ([f"{t['title']}  {t['text']}" for t in live[1:]] + [f"{t['title']}  {t['text']}" for t in tiles]
+             + others + [c["text"] for c in counts[:2]])
+    feed = {
+        "updated": int(datetime.now(timezone.utc).timestamp() * 1000),
+        "tiles": (live + ([habit] if habit else []) + tiles + counts[:2] + ([sun] if sun else []))[:9],
+        "strip": ascii_("     /     ".join(strip), 400) if strip else "",
+        "strip_icons": "".join(f"{t.get('icon', '')}," for t in tiles if t.get("icon"))[:60],
+        "status": [ascii_(x, 200) for x in status][:20],
+        "problems": problems[:10],
+    }
+    if habit:
+        feed["week"] = dict(week_data(board, log), verdict=habit["text"], sub=habit["sub"])
+    if live:
+        l = live[0]
+        feed["live"] = {"icon": l.get("icon", ""), "head": l["title"], "score": l["text"].replace("LIVE ", "", 1), "sub": l.get("sub", "")}
+    return feed, bool(live or others)
+
+
+def main():
+    global DB, KEY, CFG
+    dry = "--dry-run" in sys.argv
+    DB = os.environ["DB_URL"].rstrip("/")
+    KEY = os.environ["BOARD_KEY"]
+    CFG = json.load(open(os.path.join(HERE, "teams.json")))
+
+    board = fb("GET", "board") or {}
+    log = fb("GET", "log") or {}
+
+    # Record today's ticks too, in case the board or phone missed it.
+    bits, _ = today_bits(board)
+    old = log.get(TODAY.isoformat(), "0000")
+    merged = "".join("1" if a == "1" or b == "1" else "0" for a, b in zip(bits, old))
+    log[TODAY.isoformat()] = merged
+
+    feed, is_live = build(board, log)
     if dry:
         print(json.dumps(feed, indent=2))
         print("log today:", merged)
@@ -352,7 +421,17 @@ def main():
     fb("PUT", "feed", feed)
     if merged != old:
         fb("PUT", f"log/{TODAY.isoformat()}", merged)
-    print(f"saved {len(feed['tiles'])} tiles; problems: {problems or 'none'}")
+    print(f"saved {len(feed['tiles'])} tiles; live: {is_live}; problems: {problems or 'none'}")
+
+    # While one of your teams is playing, keep re-checking every minute until the next
+    # scheduled run takes over (GitHub can't schedule more often than every 5 minutes).
+    if "--follow-live" in sys.argv:
+        started = time.monotonic()
+        while is_live and time.monotonic() - started < 8.5 * 60:
+            time.sleep(60)
+            feed, is_live = build(board, log)
+            fb("PUT", "feed", feed)
+            print(f"live update: {feed.get('live', {}).get('score', 'game over')}")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ concurrency:
 jobs:
   feed:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,7 +22,7 @@ jobs:
         env:
           DB_URL: ${{ secrets.DB_URL }}
           BOARD_KEY: ${{ secrets.BOARD_KEY }}
-        run: python3 feed.py
+        run: python3 feed.py --follow-live
       - name: Keep the schedule switched on
         if: github.event_name == 'schedule'
         env:
