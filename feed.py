@@ -431,7 +431,7 @@ def main():
             time.sleep(60)
             feed, is_live = build(board, log)
             fb("PUT", "feed", feed)
-            print(f"live update: {feed.get('live', {}).get('score', 'game over')}")
+            print(f"live update: {feed.get('live', {}).get('score', '')} | {feed['strip'][:120]}")
 
 
 if __name__ == "__main__":
