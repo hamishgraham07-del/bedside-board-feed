@@ -150,7 +150,7 @@ def team_tile(t):
                 mine = [g for m, g in goals if m]
                 if mine:
                     sub = ascii_(sub + ". " + ", ".join(mine))
-            return {"title": title, "text": ascii_(text), "sub": sub, "live": True}, ascii_(f"{t['label']}: {text}")
+            return {"title": title, "text": ascii_(text), "sub": sub, "live": True, "icon": t.get("icon", "")}, ascii_(f"{t['label']}: {text}")
 
     # 2. Otherwise next game and last result from the team's schedule.
     base = f"{ESPN}/{t['sport']}/{t['league']}/teams/{team_id}/schedule"
@@ -193,7 +193,7 @@ def team_tile(t):
     status = ascii_(f"{t['label']}: {text}" + (f" | {sub}" if sub else ""), 200)
     if not show:
         return None, status + " (not on the board: nothing this week)"
-    return {"title": title, "text": ascii_(text), "sub": ascii_(sub)}, status
+    return {"title": title, "text": ascii_(text), "sub": ascii_(sub), "icon": t.get("icon", "")}, status
 
 
 def cricket_tiles():
@@ -215,7 +215,7 @@ def cricket_tiles():
                     text = "Next: " + " v ".join(c.get("abbreviation") or c.get("displayName", "") for c in ev["competitors"]) + f", {when(start)}"
                 else:
                     text = ("LIVE " if state == "in" else "") + " v ".join(parts)
-                tile = {"title": "CRICKET", "text": ascii_(text), "sub": ascii_(f"{lg.get('name','')}. {summary}")}
+                tile = {"title": "CRICKET", "text": ascii_(text), "sub": ascii_(f"{lg.get('name','')}. {summary}"), "icon": "cricket"}
                 if state == "in":
                     tile["live"] = True
                 tiles.append(tile)
