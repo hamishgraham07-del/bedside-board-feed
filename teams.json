@@ -1,13 +1,46 @@
 {
-  "_help": "Teams shown on the board. sport/league are ESPN's names. Use id when you know it, otherwise match finds the team by name. Remove a line to stop following that team.",
+  "_help": "Teams shown on the board. sport/league are ESPN's names. Use id when you know it, otherwise match finds the team by name. Remove a line to stop following that team. icon is one of: swan, trident, bear, bolt, hawk, cricket.",
   "teams": [
-    {"label": "Swans",    "sport": "australian-football", "league": "afl",  "id": "4"},
-    {"label": "Man Utd",  "sport": "soccer",              "league": "eng.1", "id": "360", "scorers": true},
-    {"label": "Bears",    "sport": "rugby-league",        "league": "3",    "match": "Bears"},
-    {"label": "Thunder",  "sport": "basketball",          "league": "nba",  "id": "25"},
-    {"label": "Seahawks", "sport": "football",            "league": "nfl",  "id": "26"}
+    {
+      "label": "Swans",
+      "sport": "australian-football",
+      "league": "afl",
+      "id": "4",
+      "icon": "swan"
+    },
+    {
+      "label": "Man Utd",
+      "sport": "soccer",
+      "league": "eng.1",
+      "id": "360",
+      "scorers": true,
+      "icon": "trident"
+    },
+    {
+      "label": "Bears",
+      "sport": "rugby-league",
+      "league": "3",
+      "match": "Bears",
+      "icon": "bear"
+    },
+    {
+      "label": "Thunder",
+      "sport": "basketball",
+      "league": "nba",
+      "id": "25",
+      "icon": "bolt"
+    },
+    {
+      "label": "Seahawks",
+      "sport": "football",
+      "league": "nfl",
+      "id": "26",
+      "icon": "hawk"
+    }
   ],
-  "cricket": ["Australia"],
+  "cricket": [
+    "Australia"
+  ],
   "show_next_within_days": 7,
   "show_last_within_days": 2
 }
